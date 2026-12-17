@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Управленческая аналитика</title>
+<style>
+:root{--bg:#f5f6f8;--card:#fff;--tx:#1d2330;--mut:#6b7280;--br:#e5e7eb;--ac:#2563eb;--pos:#15803d;--neg:#b91c1c;--c1:#2563eb;--c2:#f59e0b;--c3:#8b5cf6}
+*{box-sizing:border-box}body{margin:0;font:14px/1.4 system-ui,sans-serif;background:var(--bg);color:var(--tx)}
+header{background:#fff;border-bottom:1px solid var(--br);padding:12px 24px;display:flex;gap:16px;align-items:center;flex-wrap:wrap;position:sticky;top:0;z-index:5}
+h1{font-size:18px;margin:0 auto 0 0}main{max-width:1200px;margin:0 auto;padding:20px 24px}
+input,select,button{font:inherit;padding:6px 10px;border:1px solid var(--br);border-radius:6px;background:#fff}
+button{cursor:pointer}button.pri{background:var(--ac);color:#fff;border-color:var(--ac)}button.lnk{border:0;background:none;color:var(--ac);padding:2px 6px}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;margin-bottom:20px}
+.kpi{background:var(--card);border:1px solid var(--br);border-radius:10px;padding:14px 16px;cursor:pointer;text-align:left}
+.kpi:hover{border-color:var(--ac)}.kpi .l{color:var(--mut);font-size:12px}.kpi .v{font-size:24px;font-weight:650;margin:2px 0}.kpi .s{color:var(--mut);font-size:12px}
+.kpi.main{border-width:2px}.pos{color:var(--pos)}.neg{color:var(--neg)}
+.tabs{display:flex;gap:4px;border-bottom:1px solid var(--br);margin-bottom:16px}.tabs button{border:0;border-bottom:2px solid transparent;border-radius:0;background:none;padding:8px 14px}
+.tabs button.on{border-color:var(--ac);color:var(--ac);font-weight:600}
+.card{background:var(--card);border:1px solid var(--br);border-radius:10px;padding:14px 16px;margin-bottom:16px;overflow-x:auto}
+.card h2{font-size:15px;margin:0 0 10px}.grid2{display:grid;grid-template-columns:1fr 1fr;gap:16px}@media(max-width:800px){.grid2{grid-template-columns:1fr}}
+table{border-collapse:collapse;width:100%}th,td{padding:6px 8px;text-align:right;border-bottom:1px solid var(--br);white-space:nowrap}
+th:first-child,td:first-child,.l{text-align:left}th{color:var(--mut);font-weight:500;font-size:12px}tr.click{cursor:pointer}tr.click:hover{background:#f0f5ff}
+tfoot td{font-weight:600}.sub td{font-size:12px;color:var(--mut);border-bottom:0;padding-top:0}
+.bar{height:8px;border-radius:4px;background:var(--c1);display:inline-block;vertical-align:middle;min-width:2px}
+.stack{display:flex;height:22px;border-radius:5px;overflow:hidden;margin:6px 0}.stack div{height:100%}
+.leg{display:flex;gap:14px;flex-wrap:wrap;font-size:12px;color:var(--mut)}.leg i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:4px}
+dialog{border:0;border-radius:12px;padding:0;max-width:960px;width:94vw;box-shadow:0 10px 40px #0004}dialog::backdrop{background:#0006}
+.dh{display:flex;justify-content:space-between;align-items:start;padding:16px 20px;border-bottom:1px solid var(--br)}.dh h3{margin:0}.db{padding:16px 20px;max-height:70vh;overflow:auto}
+.frm{display:grid;grid-template-columns:1fr 1fr;gap:10px}.frm label{display:flex;flex-direction:column;font-size:12px;color:var(--mut);gap:3px}.err{color:var(--neg);margin-top:8px}
+.note{color:var(--mut);font-size:12px;margin-top:6px}
+</style></head><body>
+<header>
+  <h1>Управленческая аналитика</h1>
+  <label>с <input type="date" id="from"></label><label>по <input type="date" id="to"></label>
+  <button onclick="preset('all')">Всё время</button>
+  <button class="pri" onclick="openForm('sale')">+ Продажа</button>
+  <button class="pri" onclick="openForm('receipt')">+ Поступление</button>
+  <button onclick="resetDemo()" title="Вернуть тестовые данные">Сбросить</button>
+</header>
+<main>
+  <div class="kpis" id="kpis"></div>
+  <div class="tabs" id="tabs"></div>
+  <div id="view"></div>
+</main>
+<dialog id="dlg"><div class="dh"><div id="dtitle"></div><button onclick="dlg.close()">✕</button></div><div class="db" id="dbody"></div></dialog>
+<script>
+const $=id=>document.getElementById(id), dlg=$('dlg');
+const rub=k=>(k/100).toLocaleString('ru-RU',{minimumFractionDigits:0,maximumFractionDigits:2})+' ₽';
+const num=v=>v.toLocaleString('ru-RU'), pct=m=>m==null?'—':m.toLocaleString('ru-RU')+'%';
+const dmy=d=>d.slice(8)+'.'+d.slice(5,7);
+const cls=v=>v>0?'pos':v<0?'neg':'';
+let tab='overview', S=null;
+const TABS={overview:'Обзор',sales:'Продажи',receipts:'Поступления',stock:'Остатки'};
+const api=async(u,o)=>{const r=await fetch(u,o);const j=await r.json();if(!r.ok)throw new Error(j.error);return j};
+const q=()=>`from=${$('from').value}&to=${$('to').value}`;
+const post=(u,b)=>api(u,{method:'POST',body:JSON.stringify(b)});
+
+async function preset(){const b=await api('/api/bounds');$('from').value=b.min||'';$('to').value=b.max||'';load()}
+async function load(){
+  S=await api('/api/summary?'+q());const t=S.totals;
+  $('kpis').innerHTML=[
+   ['profit','Прибыль',rub(t.profit),`маржинальность ${pct(t.margin)}`,'main '+cls(t.profit)],
+   ['revenue','Выручка',rub(t.revenue),`${num(t.qty)} шт. продано`,'main'],
+   ['cogs','Себестоимость (FIFO)',rub(t.cogs),`${t.revenue?pct(Math.round(t.cogs/t.revenue*1000)/10):'—'} от выручки`,''],
+   ['expenses','Расходы площадок',rub(t.expenses),`${t.revenue?pct(Math.round(t.expenses/t.revenue*1000)/10):'—'} от выручки`,''],
+   ['stock','Деньги в остатках',rub(S.stock_value),`${num(S.stock_qty)} шт. на ${$('to').value||'сегодня'}`,'']
+  ].map(([m,l,v,s,c])=>`<button class="kpi ${c}" onclick="drill('${m}')"><div class="l">${l} ›</div><div class="v ${c.includes('pos')?'pos':c.includes('neg')?'neg':''}">${v}</div><div class="s">${s}</div></button>`).join('');
+  $('tabs').innerHTML=Object.entries(TABS).map(([k,v])=>`<button class="${k==tab?'on':''}" onclick="tab='${k}';load()">${v}</button>`).join('');
+  await ({overview,sales,receipts,stock}[tab])();
+}
+const esc=s=>String(s).replace(/'/g,"\\'");
+function overview(){
+  const t=S.totals, maxP=Math.max(1,...S.by_product.map(p=>Math.abs(p.profit)));
+  const row=(a,kind)=>`<tr class="click" onclick="drill('profit',${kind=='p'?`'${esc(a.name)}'`:'null'},${kind=='m'?`'${a.name}'`:'null'})"><td>${a.name}</td><td>${rub(a.revenue)}</td><td>${rub(a.cogs)}</td><td>${rub(a.expenses)}</td><td class="${cls(a.profit)}"><b>${rub(a.profit)}</b></td><td>${pct(a.margin)}</td></tr>`;
+  const head='<tr><th>{n}</th><th>Выручка</th><th>Себест.</th><th>Расходы</th><th>Прибыль</th><th>Маржа</th></tr>';
+  const parts=[['commission','Комиссия','var(--c1)'],['logistics','Логистика','var(--c2)'],['ads','Реклама','var(--c3)']];
+  const te=t.expenses||1;
+  $('view').innerHTML=`
+  <div class="card"><h2>Прибыль по товарам <span class="note">— нажмите строку, чтобы увидеть операции</span></h2>
+   <table>${head.replace('{n}','Товар')}${S.by_product.map(p=>row(p,'p')).join('')||'<tr><td>Нет продаж в периоде</td></tr>'}</table>
+   <div style="margin-top:10px">${S.by_product.map(p=>`<div style="display:flex;gap:8px;align-items:center;font-size:12px"><span style="width:90px">${p.name}</span><span class="bar" style="width:${Math.abs(p.profit)/maxP*60}%;background:${p.profit<0?'var(--neg)':'var(--pos)'}"></span></div>`).join('')}</div></div>
+  <div class="grid2">
+   <div class="card"><h2>По площадкам</h2><table>${head.replace('{n}','Площадка')}${S.by_marketplace.map(p=>row(p,'m')).join('')}</table></div>
+   <div class="card"><h2>Структура расходов — ${rub(t.expenses)}</h2>
+    <div class="stack">${parts.map(([k,,c])=>`<div style="width:${t[k]/te*100}%;background:${c}" title="${rub(t[k])}"></div>`).join('')}</div>
+    <div class="leg">${parts.map(([k,l,c])=>`<span><i style="background:${c}"></i>${l}: ${rub(t[k])} (${Math.round(t[k]/te*100)}%)</span>`).join('')}</div>
+    <p class="note">Самая затратная связка: ${(()=>{const r=[...S.by_product_marketplace].sort((a,b)=>(b.commission+b.logistics+b.ads)/(b.revenue||1)-(a.commission+a.logistics+a.ads)/(a.revenue||1))[0];return r?`${r.product} / ${r.marketplace} — ${Math.round((r.commission+r.logistics+r.ads)/r.revenue*100)}% выручки`:'—'})()}</p></div></div>`;
+}
+const saleTable=(rows,hi)=>{
+  const tot=k=>rows.reduce((s,r)=>s+r[k],0);
+  return `<table><tr><th>Дата</th><th>Площадка</th><th>Товар</th><th>Кол-во</th><th>Цена</th><th>Выручка</th><th>Себест. (FIFO)</th><th>Комиссия</th><th>Логистика</th><th>Реклама</th><th>Прибыль</th><th></th></tr>`+
+  rows.map(r=>{const h=m=>hi==m||hi=='profit'&&m=='profit'?' style="background:#fff7d6"':'';
+   return `<tr><td>${dmy(r.sale_date)}</td><td>${r.marketplace}</td><td>${r.product}</td><td>${r.qty}</td><td>${rub(r.unit_price)}</td><td${h('revenue')}>${rub(r.revenue)}</td><td${h('cogs')}>${rub(r.cogs)}</td><td${h('commission')}>${rub(r.commission)}</td><td${h('logistics')}>${rub(r.logistics)}</td><td${h('ads')}>${rub(r.ads)}</td><td class="${cls(r.profit)}"${h('profit')}><b>${rub(r.profit)}</b></td><td><button class="lnk" onclick="del('sales',${r.id})">удалить</button></td></tr>
+   <tr class="sub"><td colspan="12">Списание FIFO: ${r.allocations.map(a=>`${a.qty} шт. из партии от ${dmy(a.receipt_date)} по ${rub(a.unit_cost)} = ${rub(a.qty*a.unit_cost)}`).join('; ')}</td></tr>`}).join('')+
+  `<tfoot><tr><td colspan="5">Итого</td><td>${rub(tot('revenue'))}</td><td>${rub(tot('cogs'))}</td><td>${rub(tot('commission'))}</td><td>${rub(tot('logistics'))}</td><td>${rub(tot('ads'))}</td><td>${rub(tot('profit'))}</td><td></td></tr></tfoot></table>`;
+};
+async function sales(){const r=await api('/api/sales?'+q());$('view').innerHTML=`<div class="card"><h2>Продажи</h2>${saleTable(r)}</div>`}
+async function receipts(){const r=await api('/api/receipts?'+q());
+  $('view').innerHTML=`<div class="card"><h2>Поступления</h2><table><tr><th>Дата</th><th>Товар</th><th>Кол-во</th><th>Цена закупки</th><th>Сумма</th><th>Осталось в партии</th><th></th></tr>${r.map(x=>`<tr><td>${dmy(x.receipt_date)}</td><td>${x.product}</td><td>${x.qty}</td><td>${rub(x.unit_cost)}</td><td>${rub(x.qty*x.unit_cost)}</td><td>${x.remaining}</td><td><button class="lnk" onclick="del('receipts',${x.id})">удалить</button></td></tr>`).join('')}</table></div>`}
+const stockTable=s=>`<table><tr><th>Товар</th><th>Партия от</th><th>Остаток, шт.</th><th>Цена закупки</th><th>Стоимость</th></tr>${s.layers.map(l=>`<tr><td>${l.product}</td><td>${dmy(l.receipt_date)}</td><td>${l.remaining}</td><td>${rub(l.unit_cost)}</td><td>${rub(l.value)}</td></tr>`).join('')}<tfoot><tr><td colspan="4">Итого</td><td>${rub(s.total_value)}</td></tr></tfoot></table>`;
+async function stock(){const s=await api('/api/stock?'+q());$('view').innerHTML=`<div class="card"><h2>Остатки на ${$('to').value||'сегодня'} (по партиям FIFO)</h2>${stockTable(s)}
+  <p class="note">Итого по товарам: ${s.products.map(p=>`${p.product} — ${p.qty} шт. / ${rub(p.value)}`).join(' · ')}</p></div>`}
+
+const FORM={revenue:'Выручка = Σ (кол-во × цена продажи)',cogs:'Себестоимость = Σ списаний по FIFO (старейшие партии первыми)',
+ expenses:'Расходы = комиссия + логистика + реклама',profit:'Прибыль = выручка − себестоимость − комиссия − логистика − реклама',
+ stock:'Остаток по партиям: поступило − списано FIFO'};
+async function drill(m,product,mp){
+  $('dtitle').innerHTML=`<h3>${{profit:'Прибыль',revenue:'Выручка',cogs:'Себестоимость',expenses:'Расходы',stock:'Остатки'}[m]}${product?' — '+product:''}${mp?' — '+mp:''}</h3><div class="note">${FORM[m]} · период ${$('from').value} … ${$('to').value}</div>`;
+  if(m=='stock'){$('dbody').innerHTML=stockTable(await api('/api/stock?'+q()))}
+  else{const r=await api(`/api/sales?${q()}${product?'&product='+encodeURIComponent(product):''}${mp?'&marketplace='+mp:''}`);
+   $('dbody').innerHTML=saleTable(r,m=='expenses'?'commission':m)+(m=='expenses'?'<p class="note">Выделены столбцы расходов: комиссия, логистика, реклама.</p>':'')}
+  dlg.showModal();
+}
+function openForm(kind){
+  const sale=kind=='sale',today=$('to').value||new Date().toISOString().slice(0,10);
+  $('dtitle').innerHTML=`<h3>${sale?'Новая продажа':'Новое поступление'}</h3><div class="note">Суммы в рублях. После сохранения всё пересчитывается (FIFO по всей истории).</div>`;
+  $('dbody').innerHTML=`<form id="f" class="frm" onsubmit="save(event,'${kind}')">
+   <label>Дата<input name="date" type="date" value="${today}" required></label>
+   <label>Товар<input name="product" list="pl" required><datalist id="pl">${(S.by_product.map(p=>p.name)).concat(['Товар А','Товар Б']).filter((v,i,a)=>a.indexOf(v)==i).map(n=>`<option>${n}</option>`).join('')}</datalist></label>
+   ${sale?`<label>Площадка<select name="marketplace"><option>Ozon</option><option>WB</option></select></label>`:''}
+   <label>Количество<input name="qty" type="number" min="1" step="1" required></label>
+   <label>${sale?'Цена за единицу':'Цена закупки'}<input name="${sale?'unit_price':'unit_cost'}" type="number" min="0" step="0.01" required></label>
+   ${sale?`<label>Комиссия<input name="commission" type="number" min="0" step="0.01" value="0"></label><label>Логистика<input name="logistics" type="number" min="0" step="0.01" value="0"></label><label>Реклама<input name="ads" type="number" min="0" step="0.01" value="0"></label>`:''}
+   <div style="grid-column:1/-1"><button class="pri">Сохранить</button><div class="err" id="err"></div></div></form>`;
+  dlg.showModal();
+}
+async function save(e,kind){e.preventDefault();const f=Object.fromEntries(new FormData(e.target));
+  const money=['unit_price','unit_cost','commission','logistics','ads'];
+  for(const k in f){if(money.includes(k))f[k]=Math.round(parseFloat(f[k]||0)*100);else if(k=='qty')f[k]=parseInt(f[k])}
+  try{await post(kind=='sale'?'/api/sales':'/api/receipts',f);dlg.close();await load()}catch(x){$('err').textContent=x.message}}
+async function del(t,id){if(!confirm('Удалить запись? Показатели будут пересчитаны.'))return;try{await api(`/api/${t}/${id}`,{method:'DELETE'});load()}catch(x){alert(x.message)}}
+async function resetDemo(){if(confirm('Вернуть тестовые данные из задания?')){await post('/api/reset',{});preset()}}
+$('from').onchange=$('to').onchange=load;
+preset();
+</script></body></html>
